@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DANISH PERFUMES — Invoice Generator</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- jsPDF for clean multi-page vector PDF generation matching the reference layout -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+  <script src="js/data.js" defer></script>
+  <script src="js/storage.js" defer></script>
+  <script src="js/invoice-renderer.js" defer></script>
+  <script src="js/pdf-generator.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-title">
+        <div class="header-logo" aria-hidden="true">DP</div>
+        <div>
+          <h1>DANISH PERFUMES</h1>
+          <p>Single-Page Invoice Generator</p>
+        </div>
+      </div>
+      <div class="data-actions">
+        <button type="button" id="btnExportJson" class="btn btn-secondary">Export JSON</button>
+        <label for="inputImportJson" class="btn btn-secondary file-label">Import JSON</label>
+        <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
+        <button type="button" id="btnResetDefaults" class="btn btn-outline-danger">Reset Defaults</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-layout">
+    <!-- LEFT COLUMN: MANAGEMENT & INVOICE FORM -->
+    <div class="workspace-column">
+      <!-- 1. INVOICE CREATION SECTION -->
+      <section class="card" aria-labelledby="invoice-section-title">
+        <div class="card-header">
+          <h2 id="invoice-section-title">Create Invoice</h2>
+          <button type="button" id="btnNewInvoice" class="btn btn-small btn-secondary">New / Clear Form</button>
+        </div>
+
+        <div class="form-grid three-col">
+          <div class="form-group">
+            <label for="invoiceNumber">Invoice Number</label>
+            <input type="text" id="invoiceNumber" placeholder="invoice-1" required />
+          </div>
+          <div class="form-group">
+            <label for="issuedDate">Issued Date</label>
+            <input type="date" id="issuedDate" required />
+          </div>
+          <div class="form-group">
+            <label for="dueDate">Due Date (Optional)</label>
+            <input type="date" id="dueDate" />
+          </div>
+        </div>
+
+        <!-- Customer Search & Auto-Fill -->
+        <div class="sub-block">
+          <h3>Customer Selection</h3>
+          <div class="form-grid two-col">
+            <div class="form-group autocomplete-wrapper">
+              <label for="customerSearch">Search Customer Name</label>
+              <input
+                type="text"
+                id="customerSearch"
+                placeholder="Type customer name..."
+                autocomplete="off"
+              />
+              <ul id="customerDropdown" class="dropdown-list" hidden></ul>
+            </div>
+            <div class="form-group">
+              <label for="selectedCustomerPhone">Customer Phone Number</label>
+              <input
+                type="text"
+                id="selectedCustomerPhone"
+                placeholder="+92 3XX XXX XXX X"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Product Search & Line Items -->
+        <div class="sub-block">
+          <h3>Add Products to Invoice</h3>
+          <div class="add-item-bar">
+            <div class="form-group autocomplete-wrapper flex-grow">
+              <label for="productSearch">Search Saved Perfume</label>
+              <input
+                type="text"
+                id="productSearch"
+                placeholder="Type perfume name or ML..."
+                autocomplete="off"
+              />
+              <ul id="productDropdown" class="dropdown-list" hidden></ul>
+            </div>
+            <div class="form-group qty-box">
+              <label for="productQtyInput">Quantity</label>
+              <input type="number" id="productQtyInput" min="1" step="1" value="1" />
+            </div>
+            <div class="form-group btn-align">
+              <button type="button" id="btnAddLineItem" class="btn btn-primary">Add Item</button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table" id="invoiceItemsTable">
+              <thead>
+                <tr>
+                  <th>Item &amp; Size</th>
+                  <th>Unit Price</th>
+                  <th>Qty</th>
+                  <th>Amount</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="invoiceItemsBody">
+                <tr class="empty-row">
+                  <td colspan="5">No products added yet. Search and select a product above.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="totals-bar">
+            <div><span>Subtotal:</span> <strong id="formSubtotal">Rs0</strong></div>
+            <div><span>Total:</span> <strong id="formTotal">Rs0</strong></div>
+            <div><span>Amount Due:</span> <strong id="formAmountDue">Rs0</strong></div>
+          </div>
+        </div>
+
+        <div class="card-footer-actions">
+          <button type="button" id="btnDownloadPdf" class="btn btn-primary btn-large">
+            Download Invoice PDF
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. PRODUCT MANAGEMENT SECTION -->
+      <section class="card" aria-labelledby="product-mgmt-title">
+        <div class="card-header">
+          <h2 id="product-mgmt-title">Product Management</h2>
+          <span class="badge" id="productCountBadge">0 Products</span>
+        </div>
+
+        <form id="productForm" class="form-grid four-col">
+          <input type="hidden" id="editProductId" />
+          <div class="form-group">
+            <label for="prodName">Product Name</label>
+            <input type="text" id="prodName" placeholder="e.g., Mega Male" required />
+          </div>
+          <div class="form-group">
+            <label for="prodSize">Size (ML)</label>
+            <input type="number" id="prodSize" min="1" step="1" placeholder="e.g., 50" required />
+          </div>
+          <div class="form-group">
+            <label for="prodPrice">Unit Price (PKR)</label>
+            <input type="number" id="prodPrice" min="0" step="1" placeholder="e.g., 1072" required />
+          </div>
+          <div class="form-group btn-align inline-btns">
+            <button type="submit" id="btnSaveProduct" class="btn btn-primary">Save Product</button>
+            <button type="button" id="btnCancelProductEdit" class="btn btn-secondary" hidden>Cancel</button>
+          </div>
+        </form>
+
+        <div class="filter-bar">
+          <input type="text" id="manageProductFilter" placeholder="Filter saved products..." />
+        </div>
+
+        <div class="table-responsive scrollable-table">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product Name</th>
+                <th>Size</th>
+                <th>Price (PKR)</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="savedProductsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. CUSTOMER MANAGEMENT SECTION -->
+      <section class="card" aria-labelledby="customer-mgmt-title">
+        <div class="card-header">
+          <h2 id="customer-mgmt-title">Customer Management</h2>
+          <span class="badge" id="customerCountBadge">0 Customers</span>
+        </div>
+
+        <form id="customerForm" class="form-grid three-col">
+          <input type="hidden" id="editCustomerId" />
+          <div class="form-group">
+            <label for="custName">Customer Name</label>
+            <input type="text" id="custName" placeholder="Full Name" required />
+          </div>
+          <div class="form-group">
+            <label for="custPhone">Phone Number</label>
+            <input type="text" id="custPhone" placeholder="+92 3XX XXX XXX X" required />
+          </div>
+          <div class="form-group btn-align inline-btns">
+            <button type="submit" id="btnSaveCustomer" class="btn btn-primary">Save Customer</button>
+            <button type="button" id="btnCancelCustomerEdit" class="btn btn-secondary" hidden>Cancel</button>
+          </div>
+        </form>
+
+        <div class="table-responsive scrollable-table">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Customer Name</th>
+                <th>Phone Number</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="savedCustomersBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- RIGHT COLUMN: LIVE INVOICE PREVIEW -->
+    <aside class="preview-column" aria-labelledby="preview-title">
+      <div class="card preview-wrapper-card">
+        <div class="card-header">
+          <h2 id="preview-title">Live Invoice Preview</h2>
+          <span class="preview-hint">Matches Reference PDF Layout</span>
+        </div>
+        <div id="invoicePreviewContainer" class="invoice-preview-scroll">
+          <!-- Rendered dynamically by invoice-renderer.js -->
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
